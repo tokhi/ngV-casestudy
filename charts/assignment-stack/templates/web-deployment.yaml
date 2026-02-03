@@ -1,0 +1,147 @@
+{{- if .Values.web.enabled }}
+# The Custom Configuration 
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+  labels:
+    app: web
+data:
+  # custom configuration of the webserver 
+  custom-nginx.conf: |
+    server {
+        listen       80;
+        server_name  localhost;
+        # force LoadBalancer to pick a new pod for every refresh,
+        keepalive_timeout 0;
+        location / {
+            root   /usr/share/nginx/html;
+            index  index.html index.htm;
+            # Custom Header 
+            add_header X-Custom-Status "Ok";
+        }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    app: web
+spec:
+  replicas: {{ .Values.web.replicas }}
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+      annotations:
+        # requests an interface from the second network
+        k8s.v1.cni.cncf.io/networks: secondary-net
+        # "k8s.v1.cni.cncf.io/networks": "{{ .Values.web.multusNetwork }}"
+    spec:
+      # generate HTML before Nginx starts
+      initContainers:
+      - name: setup-page
+        image: busybox:1.36
+        env:
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          # Extract last 5 characters of pod name
+          LAST_5=$(echo "$POD_NAME" | tail -c 6 | head -c 5)
+          SERVING_HOST="Host-$LAST_5"
+          
+          cat > /usr/share/nginx/html/index.html << EOF
+          <!DOCTYPE html>
+          <html>
+          <head>
+              <meta charset="UTF-8">
+              <title>Web Server Info</title>
+              <style>
+                  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f5; margin: 0; padding: 20px; }
+                  .container { max-width: 500px; margin: 50px auto; background: white; padding: 40px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+                  h1 { margin-top: 0; color: #333; }
+                  .field { margin: 20px 0; padding: 10px; background: #f9f9f9; border-left: 3px solid #4CAF50; padding-left: 15px; }
+                  .label { font-weight: 600; color: #666; font-size: 14px; }
+                  .value { color: #333; font-size: 16px; margin-top: 5px; font-family: monospace; }
+              </style>
+          </head>
+          <body>
+              <div class="container">
+                  <h1>Web Server</h1>
+                  <div class="field">
+                      <div class="label">Pod Name</div>
+                      <div class="value">$POD_NAME</div>
+                  </div>
+                  <div class="field">
+                      <div class="label">Pod IP</div>
+                      <div class="value">$POD_IP</div>
+                  </div>
+                  <div class="field">
+                      <div class="label">Serving Host</div>
+                      <div class="value">$SERVING_HOST</div>
+                  </div>
+              </div>
+          </body>
+          </html>
+          EOF
+        volumeMounts:
+        - name: html
+          mountPath: /usr/share/nginx/html
+      containers:
+      - name: nginx
+        image: "{{ .Values.web.image }}"
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 80
+          name: http
+        volumeMounts:
+        - name: html
+          mountPath: /usr/share/nginx/html
+        # mount the Config
+        - name: web-config-volume
+          mountPath: /etc/nginx/conf.d/default.conf
+          subPath: custom-nginx.conf
+          readOnly: true
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "500m"
+      volumes:
+      - name: html
+        emptyDir: {}
+      # define the Volume from ConfigMap 
+      - name: web-config-volume
+        configMap:
+          name: web-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  labels:
+    app: web
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 80
+    protocol: TCP
+    name: http
+  selector:
+    app: web
+{{- end }}
