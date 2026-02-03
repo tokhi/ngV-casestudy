@@ -1,0 +1,22 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-access-control
+spec:
+  # ensure policy applies to BOTH db-x and db-y
+  podSelector:
+    matchLabels:
+      group: db-cluster 
+      
+  policyTypes:
+  - Ingress
+  
+  ingress:
+  #  allow specific traffic
+  - from:
+    - podSelector:
+        matchLabels:
+          app: web
+    ports:
+    - protocol: TCP
+      port: 3306
