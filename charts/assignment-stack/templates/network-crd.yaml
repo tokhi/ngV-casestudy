@@ -1,0 +1,21 @@
+apiVersion: "k8s.cni.cncf.io/v1"
+kind: NetworkAttachmentDefinition
+metadata:
+  name: secondary-net
+spec:
+  # 'bridge' plugin because it works reliably in Kind/Minikube
+  # In a real bare-metal cluster, i might use 'macvlan' or 'ipvlan'
+  config: '{
+      "cniVersion": "0.3.1",
+      "type": "bridge",
+      "bridge": "mybridge1",
+      "ipam": {
+        "type": "host-local",
+        "subnet": "192.168.100.0/24",
+        "rangeStart": "192.168.100.10",
+        "rangeEnd": "192.168.100.200",
+        "routes": [
+          { "dst": "0.0.0.0/0" }
+        ]
+      }
+    }'
