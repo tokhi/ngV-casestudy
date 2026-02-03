@@ -1,0 +1,44 @@
+{{- $root := . -}}
+{{- range .Values.db.instances }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-{{ .name }}
+  labels:
+    app: backup-system
+spec:
+  # Run every 2 minutes 
+  schedule: "*/2 * * * *" 
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: backup-tool
+            image: {{ $root.Values.db.image }} # Use same image to get mysqldump
+            command:
+            - /bin/sh
+            - -c
+            - |
+              echo "Starting backup for {{ .name }}..."
+              # Create a filename with date
+              FILENAME=/backups/{{ .name }}-$(date +%Y%m%d-%H%M%S).sql
+              
+              # Dump the data
+              mysqldump -h {{ .name }} -u root -p$MYSQL_ROOT_PASSWORD --all-databases > $FILENAME
+              
+              echo "Backup saved to $FILENAME"
+              ls -lh $FILENAME
+            env:
+            - name: MYSQL_ROOT_PASSWORD
+              value: {{ $root.Values.db.rootPassword }}
+            volumeMounts:
+            - name: backup-volume
+              mountPath: /backups
+          restartPolicy: OnFailure
+          volumes:
+          - name: backup-volume
+            persistentVolumeClaim:
+              claimName: backup-storage
+{{- end }}
