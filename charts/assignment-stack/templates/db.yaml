@@ -1,0 +1,80 @@
+{{- $root := . -}}
+{{- /* Loop through the instances defined in values.yaml */ -}}
+{{- range .Values.db.instances }}
+---
+# Service per instance (Ensures db-x has a stable IP/DNS)
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .name }}
+  labels:
+    app: {{ .name }}
+    group: db-cluster
+spec:
+  ports:
+  - port: 3306
+    targetPort: 3306
+    protocol: TCP
+  selector:
+    app: {{ .name }}
+  clusterIP: None # Headless service for StatefulSet identity
+
+---
+# StatefulSet (Required for DBs to have stable storage)
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .name }}
+  labels:
+    app: {{ .name }}
+    group: db-cluster
+spec:
+  serviceName: {{ .name }}
+  replicas: 1 # use 1 replica per "named instance" to control scheduling
+  selector:
+    matchLabels:
+      app: {{ .name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .name }}
+        group: db-cluster
+    spec:
+      # Specific Node Scheduling
+      nodeSelector:
+        kubernetes.io/hostname: {{ .nodeTarget }}
+      
+      containers:
+      - name: mysql
+        image: "{{ $root.Values.db.image }}" 
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 3306
+          name: mysql
+        env:
+        - name: MYSQL_ROOT_PASSWORD
+          value: "{{ $root.Values.db.rootPassword }}"
+        - name: MYSQL_DATABASE
+          value: "appdb"
+        volumeMounts:
+        - name: mysql-storage
+          mountPath: /var/lib/mysql
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+
+  # Unique Persistence per DB 
+  volumeClaimTemplates:
+  - metadata:
+      name: mysql-storage
+    spec:
+      accessModes: [ "ReadWriteOnce" ]
+      storageClassName: standard
+      resources:
+        requests:
+          storage: {{ $root.Values.db.persistence.size }}
+{{- end }}

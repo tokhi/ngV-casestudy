@@ -1,0 +1,26 @@
+db:
+  enabled: true
+  image: mysql:8.0
+  rootPassword: "rootpassword"
+  # PVC for persistence
+  persistence:
+    size: 1Gi
+  # schedule db replicas on specific nodes
+  instances:
+    - name: db-x
+      nodeTarget: "ngv-assignment-worker" 
+    - name: db-y
+      nodeTarget: "ngv-assignment-worker2" 
+
+# Web Server (Nginx)
+web:
+  enabled: true
+  image: nginx:1.25
+  replicas: 3
+  # Multus network attachment name
+  multusNetwork: "secondary-network"
+
+# monitoring application
+monitor:
+  enabled: true
+  image: "pod-monitor:v1" 
